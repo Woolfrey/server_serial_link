@@ -23,7 +23,7 @@
 #include <geometry_msgs/msg/twist.hpp>
 #include <geometry_msgs/msg/pose.hpp>
 #include <rclcpp/rclcpp.hpp>
-#include <RobotLibrary/Control/DataStructures.h>                                                    // SerialLinkParameters
+#include <RobotLibrary/Control/SerialLinkBase.h>                                                    // SerialLinkParameters
 #include <RobotLibrary/Model/Pose.h>
 #include <serial_link_interfaces/msg/statistics.hpp>
 
