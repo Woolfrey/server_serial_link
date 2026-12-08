@@ -2,8 +2,8 @@
  * @file    model_updater.hpp
  * @author  Jon Woolfrey
  * @email   jonathan.woolfrey@gmail.com
- * @date    February 2025
- * @version 1.0
+ * @date    October 2025
+ * @version 2.0
  * @brief   A class responsible for updating the kinematics & dynamics of a KinematicTree model.
  * 
  * @details This class uses a ROS2 node to subscribe to a specified joint state topic.
@@ -30,23 +30,27 @@ namespace serial_link_action_server {
 /**
  * @brief Subscribes to a ROS2 sensor_msgs/msg/JointState topic, and updates kinematics & dynamics.
  */
-class ModelUpdater : public rclcpp::Node
+class ModelUpdater
 {
     public:
         
         /**
          * @brief Constructor.
          * @param model A pointer to the kinematic/dynamic model of the robot.
+         * @param node A ROS2 node that will process the callback function.
          * @param topicName The name of the joint state topic to subscribe to.
          * @param endpointName The name of the endpoint frame in the model.
          */
         ModelUpdater(std::shared_ptr<RobotLibrary::Model::KinematicTree> model,
+                     std::shared_ptr<rclcpp::Node> node,
                      const std::string &topicName = "joint_states",
                      const std::string &endpointName = "unspecified");
         
     private:
 
         rclcpp::Subscription<JointState>::SharedPtr _subscription;                                  ///< This is the fundamental object
+        
+        rclcpp::Node::SharedPtr _node;                                                              ///< Processes callback function
         
         std::shared_ptr<RobotLibrary::Model::KinematicTree> _model;                                 ///< Pointer to robot model.
 
