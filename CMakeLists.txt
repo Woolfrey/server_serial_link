@@ -110,7 +110,7 @@ ament_target_dependencies(follow_transform_server "ament_cmake"
 #                                 Install files so ROS2 can find them                              #
 ####################################################################################################
 install(TARGETS follow_transform_server
-                #follow_twist_server
+                follow_twist_server
                 trajectory_tracking_server
         DESTINATION lib/${PROJECT_NAME}
 )
