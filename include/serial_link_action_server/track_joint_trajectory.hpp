@@ -84,6 +84,7 @@ class TrackJointTrajectory : public ActionServerBase<serial_link_interfaces::act
         void
         cleanup_and_send_result(const int &status,
                                 const std::string &message,
+                                const double &progress,
                                 const std::shared_ptr<GoalHandle> actionManager);
         
 };                                                                                                  // Semicolon required after a class declaration

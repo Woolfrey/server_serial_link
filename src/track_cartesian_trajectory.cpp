@@ -82,6 +82,8 @@ TrackCartesianTrajectory::handle_goal(const rclcpp_action::GoalUUID &uuid,
         return rclcpp_action::GoalResponse::REJECT;
     }
     
+    _controller->update();                                                                          // Ensure forward kinematics is correct
+    
     // (Re)set statistics
     _positionError.mean = 0.0;
     _positionError.variance = 0.0;
@@ -228,19 +230,24 @@ TrackCartesianTrajectory::execute(const std::shared_ptr<GoalHandle> goalHandle)
     
     unsigned long long int n = 1;                                                                   // Used for statistics    
       
-    double startTime = _node->get_clock()->now().seconds();                                         // Used to query trajectory
+    double startTime   = _node->get_clock()->now().seconds();                                       // Used to query trajectory
+    double elapsedTime = 0.0;
     
     while(rclcpp::ok())
     {
+        elapsedTime = _node->now().seconds() - startTime;
+        
         // Check to see if the action has been cancelled
         if (goalHandle->is_canceling())
         {
-            cleanup_and_send_result(2, "Cartesian trajectory tracking cancelled.", goalHandle);
+            cleanup_and_send_result(2, "Cartesian trajectory tracking cancelled.",
+                                    std::min(1.0, elapsedTime / _trajectory.end_time()),
+                                    goalHandle);
             
             return;
         }
         
-        double elapsedTime = _node->now().seconds() - startTime;
+
         
         if(elapsedTime > goal->points.back().time) break;    
         
@@ -258,19 +265,16 @@ TrackCartesianTrajectory::execute(const std::shared_ptr<GoalHandle> goalHandle)
                                                                          desiredAcceleration));
             
             // Update feedback fields
-            _feedback->position_error = _controller->position_error();
-            
-            _feedback->orientation_error = _controller->orientation_error();
-
-            _feedback->manipulability = _controller->manipulability();                              // Proximity to a singularity
-               
             _feedback->header.stamp = _node->now();                                                 // Time of publication
+            _feedback->manipulability    = _controller->manipulability();                           // Proximity to a singularity
+            _feedback->orientation_error = _controller->orientation_error();
+            _feedback->position_error    = _controller->position_error();  
+            _feedback->progress          = elapsedTime / _trajectory.end_time();                   
                   
             goalHandle->publish_feedback(_feedback);                                                // Make feedback available
             
             // Update error statistics for the result message
             update_statistics(_positionError, _feedback->position_error, n);
-
             update_statistics(_orientationError, _feedback->orientation_error, n);
             
             ++n;                                                                                    // Increment sample size
@@ -281,6 +285,7 @@ TrackCartesianTrajectory::execute(const std::shared_ptr<GoalHandle> goalHandle)
                 cleanup_and_send_result(3, "Position error tolerance violated: "
                                         + std::to_string(_feedback->position_error) + " >= "
                                         + std::to_string(goal->position_tolerance),
+                                        std::min(1.0, elapsedTime / _trajectory.end_time()),
                                         goalHandle);
                 return;
             }
@@ -289,6 +294,7 @@ TrackCartesianTrajectory::execute(const std::shared_ptr<GoalHandle> goalHandle)
                 cleanup_and_send_result(3, "Orientation error tolerance violated: "
                                         + std::to_string(_feedback->orientation_error) + " >= "
                                         + std::to_string(goal->orientation_tolerance),
+                                        std::min(1.0, elapsedTime / _trajectory.end_time()),
                                         goalHandle);
                 return;
             }
@@ -297,13 +303,15 @@ TrackCartesianTrajectory::execute(const std::shared_ptr<GoalHandle> goalHandle)
         }
         catch (const std::exception &exception)
         {
-            RCLCPP_ERROR(_node->get_logger(), exception.what());
-            cleanup_and_send_result(3, "Resolved motion rate control failed.", goalHandle);         // Couldn't solve control; abort.
+            RCLCPP_ERROR(_node->get_logger(), "%s", exception.what());
+            cleanup_and_send_result(3, "Resolved motion rate control failed.",
+                                    std::min(1.0, elapsedTime / _trajectory.end_time()),
+                                    goalHandle);                                                    // Couldn't solve control; abort.
             return;
         }
     }
 
-    cleanup_and_send_result(1, "Cartesian trajectory tracking completed.", goalHandle);
+    cleanup_and_send_result(1, "Cartesian trajectory tracking completed.", 1.0, goalHandle);
 }
 
   ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -312,16 +320,18 @@ TrackCartesianTrajectory::execute(const std::shared_ptr<GoalHandle> goalHandle)
 void
 TrackCartesianTrajectory::cleanup_and_send_result(const int &status,
                                                   const std::string &message,
+                                                  const double &progress,
                                                   const std::shared_ptr<GoalHandle> goalHandle)
 {
     publish_joint_command(Eigen::VectorXd::Zero(_numJoints));                                       // Ensure the last command is zero
 
     // Assign data to the result section of the actions
     auto result = std::make_shared<Action::Result>();                                               // Result portion of the message
-    result->position_error    = _positionError;
-    result->orientation_error = _orientationError;
     result->message           = message;
- 
+    result->orientation_error = _orientationError;
+    result->position_error    = _positionError;
+    result->progress          = progress;
+
     result->final_pose.position.x    = _finalPose.translation()[0];
     result->final_pose.position.y    = _finalPose.translation()[1];
     result->final_pose.position.z    = _finalPose.translation()[2];
