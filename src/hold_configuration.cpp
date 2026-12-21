@@ -36,13 +36,6 @@ HoldConfiguration::HoldConfiguration(std::shared_ptr<rclcpp::Node> node,
     _errorStatistics.resize(_numJoints);                                                            // Data on position tracking error
     
     _feedback->position_error.resize(_numJoints);
-    
-    _feedback->joint_names.resize(_numJoints);
-    
-    for (unsigned int i = 0; i < _numJoints; ++i)
-    {
-        _feedback->joint_names[i] = _controller->model()->joint(i).name();
-    }
 }
 
   ////////////////////////////////////////////////////////////////////////////////////////////////////

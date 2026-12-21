@@ -100,6 +100,7 @@ class TrackCartesianTrajectory : public ActionServerBase<serial_link_interfaces:
         void
         cleanup_and_send_result(const int &status,
                                 const std::string &message,
+                                const double &progress,
                                 const std::shared_ptr<ActionManager> actionManager);
         
 };                                                                                                  // Semicolon required after a class declaration

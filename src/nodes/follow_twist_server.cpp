@@ -20,6 +20,7 @@
  * @see https://docs.ros.org/en/humble/index.html for ROS 2 documentation.
  */
 
+#include <RobotLibrary/Control/SerialLinkDynamic.h>
 #include <RobotLibrary/Control/SerialLinkImpedance.h>
 #include <RobotLibrary/Control/SerialLinkKinematic.h>
 
@@ -60,18 +61,19 @@ int main(int argc, char **argv)
     {
         auto model = std::make_shared<RobotLibrary::Model::KinematicTree>(urdfPath);                // Generate dynamic model
         
-        auto modelUpdaterNode = std::make_shared<ModelUpdater>(model, jointStateTopic, endpointName); // Create node for updating joint state
+        auto serverNode = std::make_shared<rclcpp::Node>(model->name() + "_action_server");         // Create action server node
         
-        auto serverNode = std::make_shared<rclcpp::Node>(model->name()+"_action_server");           // Create action server nodes
+        ModelUpdater modelUpdater(model, serverNode, jointStateTopic, endpointName);                // Enable subscriber for latest joint state
         
         std::shared_ptr<RobotLibrary::Control::SerialLinkBase> controller;                          // This allows for polymorphism
         
-             if (controlMode == "VELOCITY")  controller = std::make_unique<RobotLibrary::Control::SerialLinkKinematic>(model, endpointName, load_control_parameters(serverNode));
-        else if (controlMode == "IMPEDANCE") controller = std::make_unique<RobotLibrary::Control::SerialLinkImpedance>(model, endpointName, load_control_parameters(serverNode));
+             if (controlMode == "IMPEDANCE") controller = std::make_unique<RobotLibrary::Control::SerialLinkImpedance>(model, endpointName, load_control_parameters(serverNode));
+        else if (controlMode == "TORQUE")    controller = std::make_unique<RobotLibrary::Control::SerialLinkDynamic>(model, endpointName, load_control_parameters(serverNode));
+        else if (controlMode == "VELOCITY")  controller = std::make_unique<RobotLibrary::Control::SerialLinkKinematic>(model, endpointName, load_control_parameters(serverNode));  
         else
         {
             std::cerr << "[ERROR] [FOLLOW TRANSFORM SERVER] "
-                      << "Invalid argument for control mode. Options are VELOCITY or IMPEDANCE "
+                      << "Invalid argument for control mode. Options are IMPEDANCE, TORQUE, or VELOCITY "
                       << "but received " << controlMode << ".\n";
                                
             return -1;
@@ -103,9 +105,7 @@ int main(int argc, char **argv)
                  
         // Add nodes to executor and spin
         rclcpp::executors::SingleThreadedExecutor executor;
-        executor.add_node(modelUpdaterNode);
         executor.add_node(serverNode);
-        
         executor.spin();
         
         rclcpp::shutdown();

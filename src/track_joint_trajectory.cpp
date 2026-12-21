@@ -40,13 +40,6 @@ TrackJointTrajectory::TrackJointTrajectory(std::shared_ptr<rclcpp::Node> node,
     _errorStatistics.resize(_numJoints);                                                            // Data on position tracking error
     
     _feedback->position_error.resize(_numJoints);
-    
-    _feedback->joint_names.resize(_numJoints);
-    
-    for (unsigned int i = 0; i < _numJoints; ++i)
-    {
-        _feedback->joint_names[i] = _controller->model()->joint(i).name();
-    }
 }
 
   ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -142,24 +135,29 @@ TrackJointTrajectory::execute(const std::shared_ptr<GoalHandle> goalHandle)
     
     unsigned long long n = 1;                                                                       // Sample size for statistics
     
-    double startTime = _node->get_clock()->now().seconds();                                         // Save this
+    double startTime   = _node->get_clock()->now().seconds();                                         // Save this
+    double elapsedTime = 0.0;
     
     while(rclcpp::ok())
     {
+        elapsedTime = _node->get_clock()->now().seconds() - startTime;                              // Do I need to explain this?      
+        
         // Check to see if canceling
         if(goalHandle->is_canceling())
         {
-            cleanup_and_send_result(2, "Joint trajectory tracking cancelled.", goalHandle);
+            cleanup_and_send_result(2, "Joint trajectory tracking cancelled.",
+                                    std::min(1.0 , elapsedTime / _trajectory.end_time()),
+                                    goalHandle);
             return;
-        }
-        
-        double elapsedTime = _node->get_clock()->now().seconds() - startTime;                       // Do I need to explain this?
+        }   
         
         if(elapsedTime > goal->points.back().time) break;                                           // Reached the end of the trajectory.
         
         _controller->update();                                                                      // Update kinematic properties
         
-        const auto &[desiredPosition, desiredVelocity, desiredAcceleration] = _trajectory.query_state(elapsedTime);
+        const auto &[desiredPosition,
+                     desiredVelocity,
+                     desiredAcceleration] = _trajectory.query_state(elapsedTime);
         
         // NOTE: Controller may throw a runtime error, so need to catch it here.
         try
@@ -178,13 +176,13 @@ TrackJointTrajectory::execute(const std::shared_ptr<GoalHandle> goalHandle)
 
                 // Update statistics
                 auto &stats = _errorStatistics[j];
-                stats.min = std::min(stats.min, positionError);
-                stats.max = std::max(stats.max, positionError);
+                stats.min   = std::min(stats.min, positionError);
+                stats.max   = std::max(stats.max, positionError);
 
                 if (n > 1)
                 {
-                    stats.mean = ((n - 1) * stats.mean + positionError) / n;
-                    double delta = positionError - stats.mean;
+                    stats.mean     = ((n - 1) * stats.mean + positionError) / n;
+                    double delta   = positionError - stats.mean;
                     stats.variance = ((n - 2) * stats.variance + (n / (n - 1)) * delta * delta) / (n - 1);
                 }
                 
@@ -193,26 +191,31 @@ TrackJointTrajectory::execute(const std::shared_ptr<GoalHandle> goalHandle)
                     cleanup_and_send_result(3, "Tolerance for joint " + std::to_string(j+1) + " violated: "
                                                + std::to_string(abs(positionError)) + " > "
                                                + std::to_string(goal->tolerances[j]),
-                                               goalHandle); // Abort
+                                               std::min(1.0, elapsedTime / _trajectory.end_time()),
+                                               goalHandle);                                         // Abort
                     return;
                 }
             }
             
+            _feedback->progress = elapsedTime / _trajectory.end_time();
+            
             goalHandle->publish_feedback(_feedback);                                                // Send feedback over network
             
-            ++n;
+            ++n;                                                                                    // Incremement sample size for computing statistics
             
-            loopRate.sleep();
+            loopRate.sleep();                                                                       // Synchronise with control frequency
         }
         catch(const std::exception &exception)
         {
             RCLCPP_ERROR(_node->get_logger(), exception.what());                                    // Inform user
-            cleanup_and_send_result(3, "Failed to solve control.", goalHandle);                     // Abort  
+            cleanup_and_send_result(3, "Failed to solve control.",
+                                    std::min(1.0, elapsedTime / _trajectory.end_time()),
+                                    goalHandle);                                                    // Abort  
             return;
         }
     }
 
-    cleanup_and_send_result(1, "Joint trajectory tracking completed.", goalHandle);
+    cleanup_and_send_result(1, "Joint trajectory tracking completed.", 1.0, goalHandle);
 }
 
   ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -221,14 +224,16 @@ TrackJointTrajectory::execute(const std::shared_ptr<GoalHandle> goalHandle)
 void
 TrackJointTrajectory::cleanup_and_send_result(const int &status,
                                               const std::string &message,
+                                              const double &progress,
                                               const std::shared_ptr<GoalHandle> actionManager)
 {
     publish_joint_command(Eigen::VectorXd::Zero(_numJoints));                                       // Ensure the last command is zero
     
     auto result = std::make_shared<Action::Result>();                                               // The result component of the action definition
-    result->position_error = _errorStatistics;                                                      // Assign statistical summary
     result->message = message;                                                                      // Assign message
-
+    result->position_error = _errorStatistics;                                                      // Assign statistical summary
+    result->progress = progress;
+    
     if (status == 1)                                                                                // Success
     {
         actionManager->succeed(result);

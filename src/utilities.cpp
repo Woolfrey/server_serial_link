@@ -53,25 +53,64 @@ RobotLibrary::Control::SerialLinkParameters
 load_control_parameters(const std::shared_ptr<rclcpp::Node> &node)
 {
     RobotLibrary::Control::SerialLinkParameters parameters;
+    auto &solver = parameters.solverOptions;
 
     // RobotLibrary specific:
-    parameters.cartesianVelocityGain = vector_to_matrix(node->declare_parameter<std::vector<double>>("cartesian_velocity_gain", std::vector<double>{}));
-    parameters.cartesianPoseGain     = vector_to_matrix(node->declare_parameter<std::vector<double>>("cartesian_pose_gain", std::vector<double>{}));
     parameters.controlFrequency      = node->declare_parameter<double>("frequency", parameters.controlFrequency);
-    parameters.jointPositionGains    = node->declare_parameter<std::vector<double>>("joint_position_gains", std::vector<double>{});
-    parameters.jointVelocityGains    = node->declare_parameter<std::vector<double>>("joint_velocity_gains", std::vector<double>{});
     parameters.minManipulability     = node->declare_parameter<double>("manipulability_threshold", parameters.minManipulability);
     parameters.maxJointAcceleration  = node->declare_parameter<double>("max_joint_acceleration", parameters.maxJointAcceleration);
+    parameters.jointPositionGains    = node->declare_parameter<std::vector<double>>("joint_position_gains");
+    parameters.jointVelocityGains    = node->declare_parameter<std::vector<double>>("joint_velocity_gains");
+    parameters.cartesianPoseGain     = vector_to_matrix(node->declare_parameter<std::vector<double>>("cartesian_pose_gain"));
+    parameters.cartesianVelocityGain = vector_to_matrix(node->declare_parameter<std::vector<double>>("cartesian_velocity_gain"));
+
+    if (parameters.controlFrequency <= 0.0)
+    {
+        throw std::invalid_argument("Control frequency must be positive.");
+    }
 
     // For the QP solver:
-    parameters.qpsolver.barrierReductionRate = node->declare_parameter<double>("barrier_reduction_rate", parameters.qpsolver.barrierReductionRate);
-    parameters.qpsolver.initialBarrierScalar = node->declare_parameter<double>("initial_barrier_scalar", parameters.qpsolver.initialBarrierScalar);
-    parameters.qpsolver.maxSteps             = static_cast<unsigned int>(node->declare_parameter<int>("max_steps", static_cast<int>(parameters.qpsolver.maxSteps)));
-    parameters.qpsolver.stepSizeTolerance    = node->declare_parameter<double>("step_size_tolerance", parameters.qpsolver.stepSizeTolerance);
+    solver.barrierReductionRate = node->declare_parameter<double>("barrier_reduction_rate", solver.barrierReductionRate);
+    solver.initialBarrierScalar = node->declare_parameter<double>("initial_barrier_scalar", solver.initialBarrierScalar);
+    solver.minimumStepSize      = node->declare_parameter<double>("minimum_step_size", solver.minimumStepSize);
+
+    int maxIterations = node->declare_parameter<int>("maximum_iterations", static_cast<int>(solver.maximumIterations));
+
+    if (maxIterations <= 0)
+    {
+        throw std::invalid_argument("Maximum iterations must be positive.");
+    }
+
+    solver.maximumIterations = static_cast<unsigned int>(maxIterations);
+
+    double timeFraction = node->declare_parameter<double>("solver_time_fraction",
+                                                          solver.maximumSolutionTime * parameters.controlFrequency);
+
+    if (timeFraction <= 0.0 or timeFraction > 1.0)
+    {
+        throw std::invalid_argument("Solver time fraction must be in (0, 1].");
+    }
+
+    solver.maximumSolutionTime = 1.0; //timeFraction / parameters.controlFrequency;
+
+    std::string method = node->declare_parameter<std::string>("method", "interior point");
+
+    if (method == "interior point")
+    {
+        solver.method = QPSolver<double>::Options::Method::interiorPoint;
+    }
+    else if (method == "active set")
+    {
+        solver.method = QPSolver<double>::Options::Method::activeSet;
+    }
+    else
+    {
+        throw std::invalid_argument("Unknown solver method '" + method + "'. "
+                                    "Options are 'interior point' or 'active set'.");
+    }
 
     return parameters;
 }
-
 
   ////////////////////////////////////////////////////////////////////////////////////////////////////
  //                     Recursively update statistics for certain result messages                  //
